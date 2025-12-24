@@ -256,21 +256,90 @@ export const countries: CountryData[] = [
   { id: 'ZW', name: '津巴布韦', code: '+263', rule: { pattern: 'XX XXX XXXX', prefixes: ['71', '73', '77', '78'] } }
 ];
 
-// 生成手机号的辅助函数
+// 运营商信息接口
+export interface CarrierInfo {
+  name: string;
+  prefix: string;
+}
+
+// 号码验证结果接口
+export interface ValidationResult {
+  isValid: boolean;
+  message?: string;
+  carrier?: string;
+}
+
+// 验证手机号码格式
+export function validatePhoneNumber(country: CountryData, phoneNumber: string): ValidationResult {
+  // 移除国家代码和空格
+  let number = phoneNumber.replace(country.code, '').trim().replace(/[\s\-\.]/g, '');
+
+  // 检查是否有前缀要求
+  if (country.rule.prefixes && country.rule.prefixes.length > 0) {
+    const hasValidPrefix = country.rule.prefixes.some(prefix => number.startsWith(prefix));
+    if (!hasValidPrefix) {
+      return {
+        isValid: false,
+        message: `号码必须以有效的运营商号段开头: ${country.rule.prefixes.slice(0, 5).join(', ')}${country.rule.prefixes.length > 5 ? '...' : ''}`
+      };
+    }
+
+    // 找出匹配的前缀
+    const matchedPrefix = country.rule.prefixes.find(prefix => number.startsWith(prefix));
+    if (matchedPrefix) {
+      return {
+        isValid: true,
+        message: '号码格式正确',
+        carrier: matchedPrefix
+      };
+    }
+  }
+
+  // 检查号码长度
+  const expectedLength = country.rule.pattern.replace(/[^X]/g, '').length;
+  if (number.length !== expectedLength) {
+    return {
+      isValid: false,
+      message: `号码长度应为 ${expectedLength} 位，当前为 ${number.length} 位`
+    };
+  }
+
+  return {
+    isValid: true,
+    message: '号码格式正确'
+  };
+}
+
+// 获取国家的运营商信息
+export function getCarrierInfo(country: CountryData, prefix: string): CarrierInfo | null {
+  if (!country.rule.prefixes || !country.rule.prefixes.includes(prefix)) {
+    return null;
+  }
+
+  // 这里可以扩展为详细的运营商名称映射
+  // 目前返回基本信息
+  return {
+    name: `${country.name} 运营商`,
+    prefix: prefix
+  };
+}
+
+// 生成手机号的辅助函数（增强版）
 export function generatePhoneNumber(country: CountryData, count: number = 1): string[] {
   const results: string[] = [];
 
   for (let i = 0; i < count; i++) {
     let number = country.rule.pattern;
+    let selectedPrefix = '';
 
     // 如果有前缀列表,随机选择一个
     if (country.rule.prefixes && country.rule.prefixes.length > 0) {
-      const prefix = country.rule.prefixes[Math.floor(Math.random() * country.rule.prefixes.length)];
+      selectedPrefix = country.rule.prefixes[Math.floor(Math.random() * country.rule.prefixes.length)];
       // 替换模式中的前几位X为选定的前缀
       let prefixIndex = 0;
       number = number.replace(/X/g, () => {
-        if (prefixIndex < prefix.length) {
-          return prefix[prefixIndex++];
+        if (prefixIndex < selectedPrefix.length) {
+          return selectedPrefix[prefixIndex++];
         }
         return String(Math.floor(Math.random() * 10));
       });
@@ -279,10 +348,24 @@ export function generatePhoneNumber(country: CountryData, count: number = 1): st
       number = number.replace(/X/g, () => String(Math.floor(Math.random() * 10)));
     }
 
-    results.push(`${country.code} ${number}`);
+    const fullNumber = `${country.code} ${number}`;
+
+    // 验证生成的号码
+    const validation = validatePhoneNumber(country, fullNumber);
+    if (validation.isValid) {
+      results.push(fullNumber);
+    } else {
+      // 如果验证失败，重试一次
+      i--;
+    }
   }
 
   return results;
+}
+
+// 根据国家代码获取国家数据
+export function getCountryByCode(countryCode: string): CountryData | null {
+  return countries.find(c => c.id === countryCode) || null;
 }
 
 // 搜索国家

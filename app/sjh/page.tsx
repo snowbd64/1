@@ -203,35 +203,61 @@ export default function PhoneGeneratorPage() {
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [page, setPage] = useState(0);
   const [isCopiedAll, setIsCopiedAll] = useState(false);
+  const [isInitializing, setIsInitializing] = useState(true);
+  const [detectedCountry, setDetectedCountry] = useState<string | null>(null);
   const ITEMS_PER_PAGE = 20;
 
-  // 从localStorage加载设置
+  // 初始化：自动检测IP地理位置并加载设置
   useEffect(() => {
-    try {
-      const savedCountryId = localStorage.getItem(STORAGE_KEY_COUNTRY);
-      const savedCount = localStorage.getItem(STORAGE_KEY_COUNT);
+    const initializeApp = async () => {
+      try {
+        // 获取用户IP信息
+        const response = await fetch('/api/ip-info');
+        const data = await response.json();
 
-      if (savedCountryId) {
-        const country = countries.find(c => c.id === savedCountryId);
-        if (country) {
-          setSelectedCountry(country);
-        } else {
-          setSelectedCountry(countries[0]);
+        let countryToSelect: CountryData | null = null;
+
+        // 如果IP检测准确，优先使用检测到的国家
+        if (data.country && data.accurate) {
+          const detectedCountryData = countries.find(c => c.id === data.country);
+          if (detectedCountryData) {
+            setDetectedCountry(detectedCountryData.name);
+            countryToSelect = detectedCountryData;
+          }
         }
-      } else {
+
+        // 如果没有检测到，尝试从localStorage加载
+        if (!countryToSelect) {
+          const savedCountryId = localStorage.getItem(STORAGE_KEY_COUNTRY);
+          if (savedCountryId) {
+            countryToSelect = countries.find(c => c.id === savedCountryId) || null;
+          }
+        }
+
+        // 默认选择第一个国家
+        if (!countryToSelect) {
+          countryToSelect = countries[0];
+        }
+
+        setSelectedCountry(countryToSelect);
+
+        // 加载保存的生成数量
+        const savedCount = localStorage.getItem(STORAGE_KEY_COUNT);
+        if (savedCount) {
+          const parsedCount = parseInt(savedCount, 10);
+          if (parsedCount > 0 && parsedCount <= 10000) {
+            setCount(parsedCount);
+          }
+        }
+      } catch (error) {
+        console.error('Failed to initialize:', error);
         setSelectedCountry(countries[0]);
+      } finally {
+        setIsInitializing(false);
       }
+    };
 
-      if (savedCount) {
-        const parsedCount = parseInt(savedCount, 10);
-        if (parsedCount > 0 && parsedCount <= 10000) {
-          setCount(parsedCount);
-        }
-      }
-    } catch (error) {
-      console.error('Failed to load settings:', error);
-      setSelectedCountry(countries[0]);
-    }
+    initializeApp();
   }, []);
 
   const handleSelectCountry = useCallback((country: CountryData) => {
@@ -322,154 +348,200 @@ export default function PhoneGeneratorPage() {
 
         {/* 主内容 */}
         <main className="max-w-[420px] mx-auto px-5 pt-20 pb-10 space-y-6">
-          {/* 国家选择卡片 */}
-          <section className="bg-black/30 rounded-[20px] border border-white/20 shadow-xl overflow-hidden">
-            <button
-              onClick={() => { haptic(20); setShowCountrySelector(true); }}
-              className="w-full p-4 flex items-center justify-between active:bg-white/15 transition-all duration-200 touch-manipulation"
-            >
-              <div className="flex items-center gap-3 flex-1 min-w-0">
-                <div className="shrink-0 w-12 h-12 bg-gradient-to-br from-[#007AFF] to-[#0055b3] rounded-full flex items-center justify-center shadow-lg">
-                  <Icon name="globe" className="w-6 h-6 text-white" />
-                </div>
-                <div className="flex-1 min-w-0 text-left">
-                  <div className="text-white/70 text-[13px] mb-0.5">当前地区</div>
-                  <div className="text-white font-bold text-[17px] tracking-tight truncate drop-shadow-md">
-                    {selectedCountry?.name || '选择国家'}
-                  </div>
-                  <div className="text-white/80 text-[14px]">
-                    {selectedCountry?.code || ''}
-                  </div>
-                </div>
-              </div>
-              <Icon name="chevronRight" className="w-5 h-5 text-white/70 shrink-0" />
-            </button>
-          </section>
-
-          {/* 生成设置 */}
-          <section className="bg-black/30 rounded-[20px] border border-white/20 shadow-xl p-4 space-y-4">
-            <div>
-              <label className="text-white/80 text-[14px] font-medium mb-2 block">
-                生成数量
-              </label>
-              <input
-                type="number"
-                value={count}
-                onChange={(e) => {
-                  const val = parseInt(e.target.value, 10);
-                  if (val > 0 && val <= 10000) setCount(val);
-                }}
-                min="1"
-                max="10000"
-                className="w-full px-4 py-3 bg-black/40 border border-white/20 rounded-[14px] text-white text-[16px] focus:ring-2 focus:ring-white/30 outline-none transition-colors"
-              />
-              <div className="text-white/60 text-[12px] mt-1.5">
-                最多支持生成 10000 个号码
-              </div>
+          {isInitializing ? (
+            <div className="flex flex-col items-center justify-center py-32 space-y-4">
+              <div className="w-8 h-8 border-[3px] border-white/20 border-t-[#007AFF] rounded-full animate-spin drop-shadow-lg" />
+              <p className="text-white/60 text-sm">正在初始化...</p>
             </div>
-
-            <button
-              onClick={handleGenerate}
-              disabled={!selectedCountry}
-              className="w-full py-4 rounded-[18px] bg-gradient-to-b from-[#007AFF]/90 to-[#0055b3]/90 shadow-[0_0_20px_rgba(0,122,255,0.4)] border border-white/20 flex items-center justify-center gap-2.5 touch-manipulation transition-all duration-200 active:scale-[0.96] disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <Icon name="sparkles" className="w-5 h-5 text-white/90 drop-shadow-sm" />
-              <span className="text-[17px] font-semibold tracking-tight text-white drop-shadow-md">
-                生成号码
-              </span>
-            </button>
-          </section>
-
-          {/* 生成结果 */}
-          {generatedNumbers.length > 0 && (
-            <section className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-white font-semibold text-[16px] drop-shadow-md">
-                  生成结果 ({generatedNumbers.length})
-                </h2>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={handleCopyAll}
-                    className="p-2 bg-black/30 border border-white/20 rounded-[12px] active:bg-white/20 transition-all active:scale-95 touch-manipulation relative overflow-hidden"
-                  >
-                    <div className={`transition-all duration-300 ${isCopiedAll ? 'opacity-0 scale-90' : 'opacity-100 scale-100'}`}>
-                      <Icon name="copy" className="w-5 h-5 text-white/80" />
-                    </div>
-                    <div className={`absolute inset-0 flex items-center justify-center transition-all duration-300 ${isCopiedAll ? 'opacity-100 scale-100' : 'opacity-0 scale-90'}`}>
-                      <Icon name="check" className="w-5 h-5 text-[#34C759]" />
-                    </div>
-                  </button>
-                  <button
-                    onClick={handleDownload}
-                    className="p-2 bg-black/30 border border-white/20 rounded-[12px] active:bg-white/20 transition-all active:scale-95 touch-manipulation"
-                  >
-                    <Icon name="download" className="w-5 h-5 text-white/80" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="bg-black/30 rounded-[20px] border border-white/20 shadow-xl overflow-hidden">
-                <div className="divide-y divide-white/10">
-                  {paginatedNumbers.map((number, idx) => {
-                    const actualIndex = page * ITEMS_PER_PAGE + idx;
-                    const isCopied = copiedIndex === actualIndex;
-                    return (
-                      <button
-                        key={actualIndex}
-                        onClick={() => handleCopy(number, actualIndex)}
-                        className="w-full px-4 py-3 flex items-center justify-between active:bg-white/15 transition-all touch-manipulation"
-                      >
-                        <span className="text-white font-mono text-[15px] truncate">
-                          {number}
-                        </span>
-                        <div className="relative w-5 h-5 ml-3 shrink-0">
-                          <div className={`absolute inset-0 transition-all duration-300 ${isCopied ? 'opacity-0 scale-90' : 'opacity-100 scale-100'}`}>
-                            <Icon name="copy" className="w-5 h-5 text-white/60" />
-                          </div>
-                          <div className={`absolute inset-0 transition-all duration-300 ${isCopied ? 'opacity-100 scale-100' : 'opacity-0 scale-90'}`}>
-                            <Icon name="check" className="w-5 h-5 text-[#34C759]" />
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 分页控制 */}
-              {totalPages > 1 && (
-                <div className="flex items-center justify-center gap-2">
-                  <button
-                    onClick={() => { haptic(20); setPage(p => Math.max(0, p - 1)); }}
-                    disabled={page === 0}
-                    className="px-4 py-2 bg-black/30 border border-white/20 rounded-[12px] text-white text-[14px] font-medium disabled:opacity-30 active:scale-95 transition-all touch-manipulation"
-                  >
-                    上一页
-                  </button>
-                  <span className="text-white/60 text-[14px]">
-                    {page + 1} / {totalPages}
-                  </span>
-                  <button
-                    onClick={() => { haptic(20); setPage(p => Math.min(totalPages - 1, p + 1)); }}
-                    disabled={page >= totalPages - 1}
-                    className="px-4 py-2 bg-black/30 border border-white/20 rounded-[12px] text-white text-[14px] font-medium disabled:opacity-30 active:scale-95 transition-all touch-manipulation"
-                  >
-                    下一页
-                  </button>
+          ) : (
+            <>
+              {/* IP检测提示 */}
+              {detectedCountry && (
+                <div className="bg-[#34C759]/20 border border-[#34C759]/40 rounded-[16px] px-4 py-3 flex items-center gap-3">
+                  <Icon name="check" className="w-5 h-5 text-[#34C759] shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[14px] text-white/90 leading-relaxed">
+                      已自动检测您的位置为 <span className="font-semibold">{detectedCountry}</span>
+                    </p>
+                  </div>
                 </div>
               )}
-            </section>
-          )}
 
-          {/* 页脚 */}
-          <footer className="pt-4 text-center space-y-3">
-            <p className="text-[12px] text-white/60 tracking-tight drop-shadow-md">
-              支持 {countries.length} 个国家/地区
-            </p>
-            <p className="text-[11px] text-white/50">
-              生成的号码仅供测试使用
-            </p>
-          </footer>
+              {/* 国家选择卡片 */}
+              <section className="bg-black/30 rounded-[20px] border border-white/20 shadow-xl overflow-hidden">
+                <button
+                  onClick={() => { haptic(20); setShowCountrySelector(true); }}
+                  className="w-full p-4 flex items-center justify-between active:bg-white/15 transition-all duration-200 touch-manipulation"
+                >
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                    <div className="shrink-0 w-12 h-12 bg-gradient-to-br from-[#007AFF] to-[#0055b3] rounded-full flex items-center justify-center shadow-lg">
+                      <Icon name="globe" className="w-6 h-6 text-white" />
+                    </div>
+                    <div className="flex-1 min-w-0 text-left">
+                      <div className="text-white/70 text-[13px] mb-0.5">当前地区</div>
+                      <div className="text-white font-bold text-[17px] tracking-tight truncate drop-shadow-md">
+                        {selectedCountry?.name || '选择国家'}
+                      </div>
+                      <div className="text-white/80 text-[14px]">
+                        {selectedCountry?.code || ''}
+                      </div>
+                    </div>
+                  </div>
+                  <Icon name="chevronRight" className="w-5 h-5 text-white/70 shrink-0" />
+                </button>
+
+                {/* 号段信息 */}
+                {selectedCountry && selectedCountry.rule.prefixes && selectedCountry.rule.prefixes.length > 0 && (
+                  <div className="px-4 pb-4 border-t border-white/10 pt-3">
+                    <div className="text-white/70 text-[13px] mb-2">可用号段</div>
+                    <div className="flex flex-wrap gap-2">
+                      {selectedCountry.rule.prefixes.slice(0, 10).map((prefix) => (
+                        <span
+                          key={prefix}
+                          className="px-2.5 py-1 bg-white/10 rounded-[8px] text-[12px] text-white/90 font-mono"
+                        >
+                          {prefix}
+                        </span>
+                      ))}
+                      {selectedCountry.rule.prefixes.length > 10 && (
+                        <span className="px-2.5 py-1 text-[12px] text-white/60">
+                          +{selectedCountry.rule.prefixes.length - 10} 个
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-white/50 text-[11px] mt-2">
+                      共 {selectedCountry.rule.prefixes.length} 个真实运营商号段
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              {/* 生成设置 */}
+              <section className="bg-black/30 rounded-[20px] border border-white/20 shadow-xl p-4 space-y-4">
+                <div>
+                  <label className="text-white/80 text-[14px] font-medium mb-2 block">
+                    生成数量
+                  </label>
+                  <input
+                    type="number"
+                    value={count}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value, 10);
+                      if (val > 0 && val <= 10000) setCount(val);
+                    }}
+                    min="1"
+                    max="10000"
+                    className="w-full px-4 py-3 bg-black/40 border border-white/20 rounded-[14px] text-white text-[16px] focus:ring-2 focus:ring-white/30 outline-none transition-colors"
+                  />
+                  <div className="text-white/60 text-[12px] mt-1.5">
+                    最多支持生成 10000 个号码
+                  </div>
+                </div>
+
+                <button
+                  onClick={handleGenerate}
+                  disabled={!selectedCountry}
+                  className="w-full py-4 rounded-[18px] bg-gradient-to-b from-[#007AFF]/90 to-[#0055b3]/90 shadow-[0_0_20px_rgba(0,122,255,0.4)] border border-white/20 flex items-center justify-center gap-2.5 touch-manipulation transition-all duration-200 active:scale-[0.96] disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Icon name="sparkles" className="w-5 h-5 text-white/90 drop-shadow-sm" />
+                  <span className="text-[17px] font-semibold tracking-tight text-white drop-shadow-md">
+                    生成号码
+                  </span>
+                </button>
+              </section>
+
+              {/* 生成结果 */}
+              {generatedNumbers.length > 0 && (
+                <section className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-white font-semibold text-[16px] drop-shadow-md">
+                      生成结果 ({generatedNumbers.length})
+                    </h2>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={handleCopyAll}
+                        className="p-2 bg-black/30 border border-white/20 rounded-[12px] active:bg-white/20 transition-all active:scale-95 touch-manipulation relative overflow-hidden"
+                      >
+                        <div className={`transition-all duration-300 ${isCopiedAll ? 'opacity-0 scale-90' : 'opacity-100 scale-100'}`}>
+                          <Icon name="copy" className="w-5 h-5 text-white/80" />
+                        </div>
+                        <div className={`absolute inset-0 flex items-center justify-center transition-all duration-300 ${isCopiedAll ? 'opacity-100 scale-100' : 'opacity-0 scale-90'}`}>
+                          <Icon name="check" className="w-5 h-5 text-[#34C759]" />
+                        </div>
+                      </button>
+                      <button
+                        onClick={handleDownload}
+                        className="p-2 bg-black/30 border border-white/20 rounded-[12px] active:bg-white/20 transition-all active:scale-95 touch-manipulation"
+                      >
+                        <Icon name="download" className="w-5 h-5 text-white/80" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="bg-black/30 rounded-[20px] border border-white/20 shadow-xl overflow-hidden">
+                    <div className="divide-y divide-white/10">
+                      {paginatedNumbers.map((number, idx) => {
+                        const actualIndex = page * ITEMS_PER_PAGE + idx;
+                        const isCopied = copiedIndex === actualIndex;
+                        return (
+                          <button
+                            key={actualIndex}
+                            onClick={() => handleCopy(number, actualIndex)}
+                            className="w-full px-4 py-3 flex items-center justify-between active:bg-white/15 transition-all touch-manipulation"
+                          >
+                            <span className="text-white font-mono text-[15px] truncate">
+                              {number}
+                            </span>
+                            <div className="relative w-5 h-5 ml-3 shrink-0">
+                              <div className={`absolute inset-0 transition-all duration-300 ${isCopied ? 'opacity-0 scale-90' : 'opacity-100 scale-100'}`}>
+                                <Icon name="copy" className="w-5 h-5 text-white/60" />
+                              </div>
+                              <div className={`absolute inset-0 transition-all duration-300 ${isCopied ? 'opacity-100 scale-100' : 'opacity-0 scale-90'}`}>
+                                <Icon name="check" className="w-5 h-5 text-[#34C759]" />
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 分页控制 */}
+                  {totalPages > 1 && (
+                    <div className="flex items-center justify-center gap-2">
+                      <button
+                        onClick={() => { haptic(20); setPage(p => Math.max(0, p - 1)); }}
+                        disabled={page === 0}
+                        className="px-4 py-2 bg-black/30 border border-white/20 rounded-[12px] text-white text-[14px] font-medium disabled:opacity-30 active:scale-95 transition-all touch-manipulation"
+                      >
+                        上一页
+                      </button>
+                      <span className="text-white/60 text-[14px]">
+                        {page + 1} / {totalPages}
+                      </span>
+                      <button
+                        onClick={() => { haptic(20); setPage(p => Math.min(totalPages - 1, p + 1)); }}
+                        disabled={page >= totalPages - 1}
+                        className="px-4 py-2 bg-black/30 border border-white/20 rounded-[12px] text-white text-[14px] font-medium disabled:opacity-30 active:scale-95 transition-all touch-manipulation"
+                      >
+                        下一页
+                      </button>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* 页脚 */}
+              <footer className="pt-4 text-center space-y-3">
+                <p className="text-[12px] text-white/60 tracking-tight drop-shadow-md">
+                  支持 {countries.length} 个国家/地区
+                </p>
+                <p className="text-[11px] text-white/50">
+                  生成的号码仅供测试使用
+                </p>
+              </footer>
+            </>
+          )}
         </main>
       </div>
 
